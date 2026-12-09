@@ -344,7 +344,11 @@ export class AppRegistry extends EventEmitter {
       w.on('error', () => { this.watchers.delete(dir); w.close() })
       this.watchers.set(dir, w)
     } catch { return }
-    for (const name of readdirSync(dir, { withFileTypes: true })) {
+    // iCloud-synced folders can fail a scan transiently (EDEADLK, errno -11);
+    // that must not take the whole server down.
+    let entries: import('node:fs').Dirent[]
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch (err) { log('apps', `cannot scan ${dir}: ${(err as Error).message}`); return }
+    for (const name of entries) {
       if (name.isDirectory() && !name.name.startsWith('.') && name.name !== 'node_modules') this.watchDir(join(dir, name.name))
     }
   }
