@@ -8,3 +8,4 @@ data/
 *.ehpk
 .env
 *.log
+apps-disabled/
