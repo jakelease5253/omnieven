@@ -206,9 +206,11 @@ function splash(status: string) {
     try {
       if (!pageCreated) {
         const r = await withTimeout(bridge.createStartUpPageContainer(splashPage(status) as any), 'createStartUpPageContainer')
-        pageCreated = r === 0
+        // A non-zero result usually means the start-up page already exists (the
+        // WebView reloaded inside the same app session): rebuild it instead.
+        pageCreated = r === 0 || !!(await withTimeout(bridge.rebuildPageContainer(splashPage(status) as any), 'rebuildPageContainer'))
         splashText = status
-        if (r !== 0) log(`splash create result ${r}`, 'warn')
+        if (r !== 0) log(`splash create result ${r}${pageCreated ? ' — rebuilt existing page' : ''}`, 'warn')
       } else if (status !== splashText) {
         await withTimeout(bridge.textContainerUpgrade({ containerID: SPLASH_BODY, containerName: 'splash-b', content: status } as any), 'textContainerUpgrade')
         splashText = status
@@ -240,8 +242,10 @@ async function drawPage(page: PagePayload): Promise<void> {
   try {
     if (!pageCreated) {
       const r = await withTimeout(bridge.createStartUpPageContainer(page as any), 'createStartUpPageContainer')
-      pageCreated = r === 0
-      if (r !== 0) throw new Error(`create result ${r}`)
+      // Non-zero: the start-up page probably survived a WebView reload, so the
+      // create is refused; rebuilding the existing page works in that case.
+      if (r !== 0 && !(await withTimeout(bridge.rebuildPageContainer(page as any), 'rebuildPageContainer'))) throw new Error(`create result ${r}`)
+      pageCreated = true
     } else {
       const ok = await withTimeout(bridge.rebuildPageContainer(page as any), 'rebuildPageContainer')
       if (!ok) throw new Error('rebuild returned false')
