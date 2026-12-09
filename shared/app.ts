@@ -130,6 +130,11 @@ export interface OmniApp<S = Record<string, any>, M = Record<string, any>> {
   onSettingsChange?(ctx: AppContext<S, M>, key: string, value: any): void
   /** an action row in settings was chosen */
   onSettingsAction?(ctx: AppContext<S, M>, key: string): void
+  /**
+   * A few short lines about the app's current state for the launcher's preview
+   * card (e.g. "72° Clear\nH 75° L 58°"). Keep it cheap: it runs on every move.
+   */
+  preview?(ctx: AppContext<S, M>): string
   /** extra text for the settings header (e.g. live sensor values) */
   settingsStatus?(ctx: AppContext<S, M>): string
 

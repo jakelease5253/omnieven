@@ -15,6 +15,7 @@ import { loadConfig, mergeConfig, saveConfig } from './config-store.ts'
 import { GestureTracker, matchBinding } from './gestures.ts'
 import { makeSettingsApp } from './settings-app.ts'
 import { log } from './log.ts'
+import * as ui from './ui.ts'
 
 export const SETTINGS_ID = 'settings'
 
@@ -25,6 +26,9 @@ const DEFAULT_NOTIFY_MS = 5000
 
 interface Overlay { text: string; title?: string; timer: NodeJS.Timeout }
 export interface AppSummary { id: string; title: string; order: number; refresh: number; error: string | null; active: boolean; menu: MenuItem[]; file: string; group: string; phone: boolean; settings: boolean }
+
+/** folder names come from directory names ('todos'): show them capitalised */
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export class Shell extends EventEmitter {
   readonly connections = new Set<Connection>()
@@ -42,6 +46,8 @@ export class Shell extends EventEmitter {
   blank = false
   /** folder currently shown on the home screen, e.g. ['Tools', 'Time'] */
   homePath: string[] = []
+  /** highlighted row of the launcher (index into homeRows()) */
+  launcherSel = 0
   /** the folder the current app was opened from, so leaving it goes back there */
   private returnPath: string[] = []
   /** the shell-rendered settings screens of the active app (from its `settings` schema) */
@@ -123,7 +129,13 @@ export class Shell extends EventEmitter {
 
   /** Run a configured action. Returns false for unknown actions. */
   runAction(action: Action): boolean {
-    if (action === 'home') { this.blank = false; this.home(this.activeId ? this.returnPath : []); return true }
+    if (action === 'home') {
+      this.blank = false
+      const h = this.homeApp()
+      // With a home app: "home" goes to it; on the home app itself it is the way out.
+      if (h) { if (this.activeId === h.id) void this.exit(); else this.goHome(); return true }
+      this.home(this.activeId ? this.returnPath : []); return true
+    }
     if (action === 'exit') { void this.exit(); return true }
     if (action === 'quit') { void this.broadcast('shutdown', { mode: 0 }); return true }
     if (action === 'blank') { this.setBlank(!this.blank); return true }
@@ -170,6 +182,8 @@ export class Shell extends EventEmitter {
   addConnection(conn: Connection): void {
     this.connections.add(conn)
     this.emit('connection', { type: 'open', conn: conn.summary() })
+    // The glasses start on the home app (unless something is already showing).
+    if (!this.activeId && !this.scratch && !this.homePath.length && this.homeApp()) this.goHome()
     this.syncRefresh()
     this.requestRender()
   }
@@ -228,10 +242,23 @@ export class Shell extends EventEmitter {
     this.appSettings = null
     this.activeId = null
     this.blank = false
+    if (path.join('/') !== this.homePath.join('/')) this.launcherSel = 0
     this.homePath = path
     this.syncRefresh()
     this.requestRender()
     this.emit('nav', { active: null })
+  }
+
+  /** The configured home app (config.home), if it is installed. */
+  homeApp(): LoadedApp | null {
+    const id = this.config.home
+    const a = id ? this.registry.get(id) : null
+    return a && !a.hidden ? a : null
+  }
+  /** Go to the home app, or to the launcher when there is none. */
+  goHome(): void {
+    const h = this.homeApp()
+    if (h) { this.homePath = []; this.open(h.id) } else this.home()
   }
 
   /** Show an arbitrary view (from the API) until the user navigates away. */
@@ -328,32 +355,73 @@ export class Shell extends EventEmitter {
     const rows: ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] = []
     if (this.homePath.length) rows.push({ kind: 'back' })
     // Pinned apps come first, in the order the user pinned them (top level only).
-    else for (const id of this.config.pinned) { const a = this.registry.get(id); if (a && !a.hidden) rows.push({ kind: 'app', app: a }) }
+    else for (const id of this.config.pinned) { const a = this.registry.get(id); if (a && !a.hidden && id !== this.config.home) rows.push({ kind: 'app', app: a }) }
+    const pinned = new Set(this.homePath.length ? [] : this.config.pinned)
+    // apps first (by their order), then folders; the home app is reached by "home", not listed
+    for (const app of node.apps) if (app.id !== this.config.home && !pinned.has(app.id)) rows.push({ kind: 'app', app })
     for (const g of [...node.groups.values()].sort((a, b) => a.name.localeCompare(b.name))) rows.push({ kind: 'group', node: g })
-    for (const app of node.apps) rows.push({ kind: 'app', app })
     return rows
   }
 
+  /**
+   * The launcher: apps down a card on the left (swipe moves the highlight), a live
+   * preview of the highlighted one on the right (its `preview` hook), tap opens.
+   * Only text changes as the highlight moves, so it updates in place, no flicker.
+   */
   homeView(): ExplicitView {
     const rows = this.homeRows()
-    const total = this.registry.list().length
-    const items = rows.map((r) =>
+    const LEFT_W = 212, PAD = 8, RIGHT_X = 222, RIGHT_W = SCREEN.width - RIGHT_X
+    const inner = LEFT_W - 2 * (PAD + 1)
+    const sel = rows.length ? Math.max(0, Math.min(this.launcherSel, rows.length - 1)) : 0
+    this.launcherSel = sel
+    const label = (r: (typeof rows)[number]) =>
       r.kind === 'back' ? '‹ back' :
-      r.kind === 'group' ? `${r.node.name} /` :
-      (r.app.loadError || r.app.error ? `! ${r.app.title}` : r.app.title))
-    if (!items.length) items.push('(no apps yet)')
-    const where = this.homePath.length ? this.homePath.join(' / ') : 'Omni'
+      r.kind === 'group' ? `${cap(r.node.name)} ›` :
+      (r.app.loadError || r.app.error ? `! ${r.app.title}` : r.app.title)
+    // window of rows that fits under the header, scrolled to keep the highlight visible
+    const fit = Math.floor((SCREEN.height - 2 * (PAD + 1)) / ui.LINE) - 1
+    const start = Math.max(0, Math.min(sel - Math.floor(fit / 2), rows.length - fit))
+    const lines = rows.slice(start, start + fit).map((r, i) =>
+      ui.fit(start + i === sel ? `┃ ${label(r)}` : `   ${label(r)}`, inner))
+    if (!rows.length) lines.push('(no apps yet)')
+    const where = this.homePath.length ? this.homePath[this.homePath.length - 1].toUpperCase() : 'APPS'
+    const more = rows.length > fit ? `  ${sel + 1}/${rows.length}` : ''
+    const home = this.homeApp()
     return {
       containers: [
-        { type: 'text', name: 'header', x: 0, y: 0, w: SCREEN.width, h: 36, padding: 4, textColor: 2,
-          text: `${where}  ·  ${total} app${total === 1 ? '' : 's'}  ·  tap to open` },
-        { type: 'list', name: 'apps', x: 0, y: 36, w: SCREEN.width, h: SCREEN.height - 36, items, capture: true },
+        { type: 'text', name: 'apps', x: 0, y: 0, w: LEFT_W, h: SCREEN.height, padding: PAD, capture: true,
+          border: { width: 1, color: 8, radius: 10 }, text: [`${where}${more}`, ...lines].join('\n') },
+        { type: 'text', name: 'preview', x: RIGHT_X, y: 0, w: RIGHT_W, h: 206, padding: PAD,
+          border: { width: 1, color: 8, radius: 10 }, text: this.previewText(rows[sel], RIGHT_W - 2 * (PAD + 1)) },
+        { type: 'text', name: 'hint', x: RIGHT_X, y: 212, w: RIGHT_W, h: 76, padding: PAD, textColor: 1,
+          text: `tap: open   ·   swipe: move\ndouble-tap: ${this.homePath.length ? 'up a folder' : home ? `back to ${home.title}` : 'exit'}` },
       ],
       menu: [
-        ...(this.homePath.length ? [{ id: MENU.HOME, label: 'Top level' }] : []),
-        { id: MENU.SETTINGS, label: 'Settings' }, { id: MENU.EXIT, label: 'Exit Omni' },
+        ...(home ? [{ id: MENU.HOME, label: this.homePath.length ? 'Top level' : home.title }] : this.homePath.length ? [{ id: MENU.HOME, label: 'Top level' }] : []),
+        { id: MENU.SETTINGS, label: 'Settings' }, { id: MENU.EXIT, label: 'Exit' },
       ],
     }
+  }
+
+  /** The launcher's preview card for one row. */
+  private previewText(row: ReturnType<Shell['homeRows']>[number] | undefined, width: number): string {
+    if (!row) return ''
+    const head = (t: string) => ui.fit(t.toUpperCase(), width)
+    if (row.kind === 'back') return `${head('back')}\n\nUp to ${this.homePath.length > 1 ? this.homePath[this.homePath.length - 2] : 'all apps'}`
+    if (row.kind === 'group') {
+      const names = row.node.apps.filter((a) => !a.hidden).map((a) => a.title)
+      const sub = [...row.node.groups.values()].map((g) => `${cap(g.name)} ›`)
+      const all = [...sub, ...names]
+      return [head(`${row.node.name}  ·  ${all.length} item${all.length === 1 ? '' : 's'}`), '', ...all.slice(0, 5).map((n) => ui.fit(n, width)), ...(all.length > 5 ? [`+${all.length - 5} more`] : [])].join('\n')
+    }
+    const app = row.app
+    if (app.loadError || app.error) return `${head(app.title)}\n\n${ui.fit(app.loadError || app.error || '', width)}`
+    let body = ''
+    if (app.mod?.preview && app.ctx) {
+      try { body = String(app.mod.preview.call(app.mod, app.ctx) ?? '') } catch (err) { body = ''; log('warn', `app ${app.id} preview: ${(err as Error).message}`) }
+    }
+    const lines = body ? body.split('\n').slice(0, 5).map((l) => ui.fit(l, width)) : ['Tap to open']
+    return [head(app.title), '', ...lines].join('\n')
   }
 
   overlayView(): ExplicitView {
@@ -512,7 +580,7 @@ export class Shell extends EventEmitter {
     if (this.blank) { if (keys.length) this.setBlank(false); return }
 
     if (ev.type === 'menu') {
-      if (ev.itemId === MENU.HOME) return this.home()  // top level
+      if (ev.itemId === MENU.HOME) return app ? this.goHome() : this.home()  // in an app: home; on the launcher: top level
       if (ev.itemId === MENU.EXIT) return void this.exit()
       if (ev.itemId === MENU.SETTINGS) return this.openSettings()
       if (ev.itemId === MENU.APP_SETTINGS) { if (app?.mod?.settings) { this.appSettings = { screen: 'list', index: 0 }; this.requestRender() } return }
@@ -552,11 +620,19 @@ export class Shell extends EventEmitter {
         // "back until the main menu": an exit bound to double-tap first climbs out of
         // folders (and off an API-pushed view); only the top-level home screen exits.
         if (b.action === 'exit' && b.key === 'double' && (this.homePath.length || this.scratch)) { log('shell', 'gesture root.double → up'); this.home(this.homePath.slice(0, -1)); return }
+        // with a home app, the top of the launcher steps back to it instead of exiting
+        if (b.action === 'exit' && b.key === 'double' && this.homeApp()) { log('shell', 'gesture root.double → home app'); this.goHome(); return }
         log('shell', `gesture root.${b.key} → ${b.action}`); this.runAction(b.action); return
       }
     }
-    if (ev.type === 'select' && !this.scratch) {
-      const row = this.homeRows()[ev.index]
+    if (this.scratch) return
+    if (ev.type === 'up' || ev.type === 'down') {
+      const n = this.homeRows().length
+      if (n) { this.launcherSel = (this.launcherSel + (ev.type === 'down' ? 1 : -1) + n) % n; this.requestRender() }
+      return
+    }
+    if (ev.type === 'tap' || ev.type === 'select') {
+      const row = this.homeRows()[ev.type === 'select' ? ev.index : this.launcherSel]
       if (!row) return
       if (row.kind === 'back') this.home(this.homePath.slice(0, -1))
       else if (row.kind === 'group') this.home([...this.homePath, row.node.name])

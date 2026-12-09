@@ -47,6 +47,7 @@ export function loadConfig(): OmniConfig {
   }
   const g = saved.gestures || ({} as Partial<OmniConfig['gestures']>)
   return {
+    home: typeof saved.home === 'string' ? saved.home : DEFAULT_CONFIG.home,
     menu: cleanMenu(saved.menu, DEFAULT_CONFIG.menu),
     pinned: cleanIds(saved.pinned, DEFAULT_CONFIG.pinned),
     input: cleanInput(saved.input, DEFAULT_CONFIG.input),
@@ -66,6 +67,7 @@ export function saveConfig(cfg: OmniConfig): void {
 export function mergeConfig(cfg: OmniConfig, patch: Partial<OmniConfig>): OmniConfig {
   const g: Partial<OmniConfig['gestures']> = patch.gestures || {}
   return {
+    home: typeof patch.home === 'string' ? patch.home : cfg.home,
     menu: cleanMenu(patch.menu, cfg.menu),
     pinned: cleanIds(patch.pinned, cfg.pinned),
     input: cleanInput(patch.input, cfg.input),

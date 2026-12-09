@@ -54,6 +54,12 @@ export interface InputConfig {
 }
 
 export interface OmniConfig {
+  /**
+   * The home app (an app id, e.g. 'dashboard'): shown when the glasses connect and
+   * whenever "home" is chosen; the app launcher is one step above it. '' = the
+   * launcher itself is home.
+   */
+  home: string
   menu: MenuConfig
   /** app ids shown first on the home screen, in this order */
   pinned: string[]
@@ -71,6 +77,7 @@ export interface OmniConfig {
 export const GESTURE_WINDOW_MS = 1500
 
 export const DEFAULT_CONFIG: OmniConfig = {
+  home: '',
   menu: { apps: 'none', pinned: [], settings: false },
   pinned: [],
   input: { repeatMs: 150, waitForRender: true, maxWaitMs: 2000 },
