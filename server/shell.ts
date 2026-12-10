@@ -460,8 +460,10 @@ export class Shell extends EventEmitter {
       items.push({ id, label: typeof m === 'string' ? m : m.label ?? key })
     })
     if (app.mod?.settings?.length) items.push({ id: MENU.APP_SETTINGS, label: `${app.title} settings`.slice(0, 32) })
-    items.push({ id: MENU.HOME, label: 'Home' })
-    if (this.config.menu.settings) items.push({ id: MENU.SETTINGS, label: 'Settings' })
+    // On the home app itself, "Home" would go nowhere: offer the launcher and Settings instead.
+    const isHome = this.homeApp()?.id === app.id
+    items.push({ id: MENU.HOME, label: isHome ? 'All apps' : 'Home' })
+    if (this.config.menu.settings || isHome) items.push({ id: MENU.SETTINGS, label: 'Settings' })
     const all = this.registry.list()
     const others: LoadedApp[] = []
     for (const id of this.config.menu.pinned) { const a = all.find((x) => x.id === id); if (a && a.id !== app.id) others.push(a) }
@@ -580,7 +582,7 @@ export class Shell extends EventEmitter {
     if (this.blank) { if (keys.length) this.setBlank(false); return }
 
     if (ev.type === 'menu') {
-      if (ev.itemId === MENU.HOME) return app ? this.goHome() : this.home()  // in an app: home; on the launcher: top level
+      if (ev.itemId === MENU.HOME) return app && app.id !== this.homeApp()?.id ? this.goHome() : this.home()  // in an app: home; on the launcher: top level
       if (ev.itemId === MENU.EXIT) return void this.exit()
       if (ev.itemId === MENU.SETTINGS) return this.openSettings()
       if (ev.itemId === MENU.APP_SETTINGS) { if (app?.mod?.settings) { this.appSettings = { screen: 'list', index: 0 }; this.requestRender() } return }
