@@ -52,7 +52,7 @@ const server = createServer(async (req, res) => {
 
     // Everything else needs the token.
     if (tokenOf(req, url) !== TOKEN) {
-      if (p === '/' || p === '/setup') { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('Omni: add ?token=<token> (printed at server start)'); return }
+      if (p === '/' || p === '/setup') { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('Slick: add ?token=<token> (printed at server start)'); return }
       sendJson(res, 401, { error: 'unauthorized' }); return
     }
     if (p === '/' || p === '/setup') {
@@ -169,7 +169,7 @@ setInterval(() => {
 await shell.start()
 server.listen(PORT, HOST, () => {
   const setup = `${PUBLIC_URL}/setup?token=${TOKEN}`
-  console.log(`\nOmni v${VERSION} listening on http://${HOST}:${PORT}`)
+  console.log(`\nSlick v${VERSION} listening on http://${HOST}:${PORT}`)
   console.log(`  public URL : ${PUBLIC_URL}`)
   console.log(`  websocket  : ${wsUrl()}`)
   console.log(`  setup page : ${setup}`)

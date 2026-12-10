@@ -106,7 +106,7 @@ const sock = new OmniSocket({
   onClose: (reason) => {
     setStatus(`Disconnected (${reason || 'closed'}) – retrying`, 'wait')
     if (offline.hasPacks) goOffline(`server unreachable (${reason || 'closed'})`)
-    else splash(`Omni started.\n\nCan't reach the server (${reason || 'closed'}) — retrying.\nCheck the URL and token in Omni on your phone.`)
+    else splash(`Slick started.\n\nCan't reach the server (${reason || 'closed'}) — retrying.\nCheck the URL and token in Slick on your phone.`)
   },
   onJson: (frame: ServerFrame) => {
     if (frame.t === 'ping') { sendFrame({ t: 'pong' }); return }
@@ -191,7 +191,7 @@ function splashPage(status: string): PagePayload {
   return {
     containerTotalNum: 2,
     textObject: [
-      { ...box, xPosition: 0, yPosition: 0, width: 576, height: 36, containerID: 1, containerName: 'splash-h', zOrderIndex: 1, isEventCapture: 0, textColor: 2, content: 'Omni  ·  your server-side dashboard' },
+      { ...box, xPosition: 0, yPosition: 0, width: 576, height: 36, containerID: 1, containerName: 'splash-h', zOrderIndex: 1, isEventCapture: 0, textColor: 2, content: 'Slick' },
       { ...box, xPosition: 0, yPosition: 36, width: 576, height: 252, containerID: SPLASH_BODY, containerName: 'splash-b', zOrderIndex: 2, isEventCapture: 1, content: status },
     ],
     listObject: [], imageObject: [],
@@ -261,7 +261,7 @@ function goOffline(reason: string) {
   void offline.enter(reason).then((shown) => { if (shown) setStatus(`Offline — showing ${listPacks().length} saved pack(s)`, 'wait') })
 }
 
-const SPLASH_NO_SERVER = 'Omni started.\n\nNo server set up yet — open Omni on your phone\nfor the setup guide (manual, or hand it to an AI assistant).'
+const SPLASH_NO_SERVER = 'Slick started.\n\nNo server set up yet — open Slick on your phone\nfor the setup guide (manual, or hand it to an AI assistant).'
 
 async function runCmd(cmd: Cmd) {
   const { id, op } = cmd
@@ -451,7 +451,7 @@ function connectWith(p: Profile) {
   if (!p.token) { setStatus('Enter the token', 'bad'); return }
   setStatus(`Connecting to ${p.url}`, 'wait')
   let host = p.url; try { host = new URL(p.url).host } catch {}
-  splash(`Omni started.\n\nConnecting to ${host}…`)
+  splash(`Slick started.\n\nConnecting to ${host}…`)
   companion.configure(p.url, p.token, apiOverSocket)
   const u = new URL(p.url)
   u.searchParams.set('token', p.token)
@@ -481,7 +481,7 @@ async function boot() {
   bridge.onAppLocationChanged((loc) => sendFrame({ t: 'location', loc: loc as any }))
   bridge.onEvenHubEvent(relayEvent)
   // Draw immediately, before anything that could take time.
-  splash('Omni started.\n\nStarting up…')
+  splash('Slick started.\n\nStarting up…')
 
   const profile = await loadProfile()
   elUrl.value = profile.url

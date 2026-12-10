@@ -14,7 +14,7 @@ export async function setupPage(): Promise<string> {
   const ehpkAt = ehpk ? statSync(ehpkFile).mtimeMs : 0
   const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c])
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Omni setup</title>
+<title>Slick setup</title>
 <style>
  body{margin:0;background:#161616;color:#e5e5e5;font:15px/1.5 -apple-system,system-ui,sans-serif}
  main{max-width:900px;margin:0 auto;padding:28px 20px;display:grid;gap:22px}
@@ -27,7 +27,7 @@ export async function setupPage(): Promise<string> {
  #status{font:13px ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#bbb}
  .warn{color:#f0dc9f}
 </style></head><body><main>
-<h1>Omni <small style="color:#888;font-size:13px">v${VERSION}</small></h1>
+<h1>Slick <small style="color:#888;font-size:13px">v${VERSION}</small></h1>
 <div class="card"><h2>1. Load the app on your phone (Developer Mode)</h2>
 <div class="qr">${qr}<div>
 <ol>
@@ -71,13 +71,13 @@ export function manifest(): Record<string, unknown> {
   return {
     package_id: process.env.OMNI_PACKAGE_ID || 'com.omnieven.dashboard',
     edition: '202601',
-    name: process.env.OMNI_APP_NAME || 'Omni',
+    name: process.env.OMNI_APP_NAME || 'Slick',
     version: VERSION,
     min_app_version: '2.2.10',
     min_sdk_version: '0.0.15',
     entrypoint: 'index.html',
     permissions: [
-      { name: 'network', desc: 'Connects to your own Omni server, which renders the dashboard.', whitelist: wl },
+      { name: 'network', desc: 'Connects to your own Slick server, which renders the dashboard.', whitelist: wl },
       { name: 'g2-microphone', desc: 'Voice input for apps that ask for it.' },
       { name: 'location', desc: 'Location for apps that ask for it (weather, maps).' },
     ],

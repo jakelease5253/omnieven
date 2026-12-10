@@ -11,7 +11,7 @@ Please set it up on this machine:
 3. Seed the starter apps and confirm GET <PUBLIC_URL>/api/status answers with the token.
 4. Keep my server hostname and token out of any git repository.
 
-When it is running, give me the WebSocket URL (wss://…/ws) and the token to paste into the Omni app on my phone, or the setup page URL with the QR code.`
+When it is running, give me the WebSocket URL (wss://…/ws) and the token to paste into the Slick app on my phone, or the setup page URL with the QR code.`
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
