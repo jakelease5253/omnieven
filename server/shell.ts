@@ -16,6 +16,13 @@ import { GestureTracker, matchBinding } from './gestures.ts'
 import { makeSettingsApp } from './settings-app.ts'
 import { log } from './log.ts'
 import * as ui from './ui.ts'
+import { statSync } from 'node:fs'
+
+/** When an app's file was created (0 for built-ins or on error). */
+function createdAt(file: string): number {
+  if (file.startsWith('<')) return 0
+  try { const st = statSync(file); return st.birthtimeMs || st.ctimeMs } catch { return 0 }
+}
 
 export const SETTINGS_ID = 'settings'
 
@@ -349,17 +356,24 @@ export class Shell extends EventEmitter {
     return node
   }
 
-  /** Rows of the home list: [back], folders…, apps… */
+  /**
+   * Rows of the launcher: one flat list, no folders. Pinned apps first, then apps
+   * created in the last day (newest first, so a freshly built app is right at the
+   * top), then everything else by order. The home app is reached by "home", not listed.
+   */
   private homeRows(): ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] {
-    const node = this.homeNode()
-    const rows: ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] = []
-    if (this.homePath.length) rows.push({ kind: 'back' })
-    // Pinned apps come first, in the order the user pinned them (top level only).
-    else for (const id of this.config.pinned) { const a = this.registry.get(id); if (a && !a.hidden && id !== this.config.home) rows.push({ kind: 'app', app: a }) }
-    const pinned = new Set(this.homePath.length ? [] : this.config.pinned)
-    // apps first (by their order), then folders; the home app is reached by "home", not listed
-    for (const app of node.apps) if (app.id !== this.config.home && !pinned.has(app.id)) rows.push({ kind: 'app', app })
-    for (const g of [...node.groups.values()].sort((a, b) => a.name.localeCompare(b.name))) rows.push({ kind: 'group', node: g })
+    this.homePath = []
+    const rows: { kind: 'app'; app: LoadedApp }[] = []
+    const seen = new Set<string>([this.config.home])
+    const add = (a: LoadedApp | undefined) => { if (a && !a.hidden && !seen.has(a.id)) { seen.add(a.id); rows.push({ kind: 'app', app: a }) } }
+    for (const id of this.config.pinned) add(this.registry.get(id))
+    const all = this.registry.list()
+    const now = Date.now()
+    all.map((a) => ({ a, t: createdAt(a.file) }))
+      .filter((x) => now - x.t < 86_400_000)
+      .sort((x, y) => y.t - x.t)
+      .forEach((x) => add(x.a))
+    for (const a of all) add(a)
     return rows
   }
 
