@@ -357,22 +357,25 @@ export class Shell extends EventEmitter {
   }
 
   /**
-   * Rows of the launcher: one flat list, no folders. Pinned apps first, then apps
-   * created in the last day (newest first, so a freshly built app is right at the
-   * top), then everything else by order. The home app is reached by "home", not listed.
+   * Rows of the launcher: one flat list, no folders. Apps created in the last day
+   * that the user hasn't placed yet come first (newest first, so a freshly built app
+   * is right at the top), then the user's order (`pinned`, set from the phone), then
+   * everything else by order. The home app is reached by "home", not listed.
    */
   private homeRows(): ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] {
     this.homePath = []
     const rows: { kind: 'app'; app: LoadedApp }[] = []
     const seen = new Set<string>([this.config.home])
     const add = (a: LoadedApp | undefined) => { if (a && !a.hidden && !seen.has(a.id)) { seen.add(a.id); rows.push({ kind: 'app', app: a }) } }
-    for (const id of this.config.pinned) add(this.registry.get(id))
     const all = this.registry.list()
     const now = Date.now()
-    all.map((a) => ({ a, t: createdAt(a.file) }))
+    const order = this.config.pinned
+    all.filter((a) => !order.includes(a.id))
+      .map((a) => ({ a, t: createdAt(a.file) }))
       .filter((x) => now - x.t < 86_400_000)
       .sort((x, y) => y.t - x.t)
       .forEach((x) => add(x.a))
+    for (const id of order) add(this.registry.get(id))
     for (const a of all) add(a)
     return rows
   }
