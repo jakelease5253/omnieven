@@ -104,7 +104,14 @@ export class Shell extends EventEmitter {
       resetGestures: () => { this.resetGestures(); this.notify('Gestures reset to the standard', { ms: 1500 }) },
       pinned: () => this.config.pinned,
       setPinned: (ids) => { this.updateConfig({ pinned: ids }) },
-      apps: () => this.registry.list().map((a) => ({ id: a.id, title: a.title, group: a.group })),
+      apps: () => this.registry.list().map((a) => ({ id: a.id, title: a.title, group: a.group, settings: !!a.mod?.settings?.length })),
+      openAppSettings: (id) => {
+        const app = this.registry.get(id)
+        if (!app?.mod?.settings?.length) return
+        this.open(id)
+        this.appSettings = { screen: 'list', index: 0 }
+        this.requestRender()
+      },
       launcher: () => this.launcherApps().map((a) => ({ id: a.id, title: a.title, group: a.group })),
       homeTitle: () => this.registry.get(this.config.home)?.title ?? null,
       close: () => this.restore(),
@@ -375,9 +382,11 @@ export class Shell extends EventEmitter {
    * is right at the top), then the user's order (`pinned`, set from the phone), then
    * everything else by order. The home app is reached by "home", not listed.
    */
-  private homeRows(): ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] {
+  private homeRows(): ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp } | { kind: 'settings' })[] {
     this.homePath = []
-    return this.launcherApps().map((app) => ({ kind: 'app' as const, app }))
+    // Settings is a row at the end: the glasses' tap-and-hold menu (and tap>longpress)
+    // don't reliably reach the server on the G2, so it must be reachable by a tap.
+    return [...this.launcherApps().map((app) => ({ kind: 'app' as const, app })), { kind: 'settings' as const }]
   }
 
   /** The apps of the launcher, in the order it shows them (see homeRows). */
@@ -412,6 +421,7 @@ export class Shell extends EventEmitter {
     const label = (r: (typeof rows)[number]) =>
       r.kind === 'back' ? '‹ back' :
       r.kind === 'group' ? `${cap(r.node.name)} ›` :
+      r.kind === 'settings' ? 'Settings ›' :
       (r.app.loadError || r.app.error ? `! ${r.app.title}` : r.app.title)
     // window of rows that fits under the header, scrolled to keep the highlight visible
     const fit = Math.floor((SCREEN.height - 2 * (PAD + 1)) / ui.LINE) - 1
@@ -443,6 +453,7 @@ export class Shell extends EventEmitter {
     if (!row) return ''
     const head = (t: string) => ui.fit(t.toUpperCase(), width)
     if (row.kind === 'back') return `${head('back')}\n\nUp to ${this.homePath.length > 1 ? this.homePath[this.homePath.length - 2] : 'all apps'}`
+    if (row.kind === 'settings') return [head('Settings'), '', 'App settings (Weather, Calendar…)', 'App order', 'Gestures and menus'].map((l) => ui.fit(l, width)).join('\n')
     if (row.kind === 'group') {
       const names = row.node.apps.filter((a) => !a.hidden).map((a) => a.title)
       const sub = [...row.node.groups.values()].map((g) => `${cap(g.name)} ›`)
@@ -673,6 +684,7 @@ export class Shell extends EventEmitter {
       if (!row) return
       if (row.kind === 'back') this.home(this.homePath.slice(0, -1))
       else if (row.kind === 'group') this.home([...this.homePath, row.node.name])
+      else if (row.kind === 'settings') this.openSettings()
       else this.open(row.app.id)
     }
   }

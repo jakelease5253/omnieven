@@ -21,7 +21,9 @@ export interface SettingsHost {
   /** apps shown first on the home screen, in order */
   pinned(): string[]
   setPinned(ids: string[]): void
-  apps(): { id: string; title: string; group: string }[]
+  apps(): { id: string; title: string; group: string; settings?: boolean }[]
+  /** open an app with its settings screens showing (double-tap there goes back into the app) */
+  openAppSettings(id: string): void
   /** the launcher's apps, in the order the glasses show them */
   launcher(): { id: string; title: string; group: string }[]
   /** title of the home app (always first, not reorderable), if any */
@@ -29,7 +31,7 @@ export interface SettingsHost {
   close(): void
 }
 
-interface Mem { level: 'scopes' | 'bindings' | 'gesture' | 'action' | 'app' | 'menu-apps' | 'pins' | 'pin' | 'pin-add'; scope: Scope; gesture: string; pin: number }
+interface Mem { level: 'app-settings' | 'scopes' | 'bindings' | 'gesture' | 'action' | 'app' | 'menu-apps' | 'pins' | 'pin' | 'pin-add'; scope: Scope; gesture: string; pin: number }
 
 const MENU_APPS: { value: OmniConfig['menu']['apps']; label: string }[] = [
   { value: 'none', label: 'none (just the app\'s own items + Home)' },
@@ -61,12 +63,15 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
         case 'scopes':
           return { containers: [header('Settings  ·  tap: open  ·  double-tap: close'), list([
             '← Close settings',
+            'App settings  ›  (Weather, Calendar, …)',
             ...SCOPES.map((s) => `${s.label}  (${s.hint})`),
             `Menu shows other apps:  ${MENU_APPS.find((o) => o.value === cfg.menu.apps)?.label.split(' (')[0]}`,
             `Menu shows Settings item:  ${cfg.menu.settings ? 'yes' : 'no'}`,
             `App order on the home list:  ${host.pinned().length ? `${host.pinned().length} placed` : 'default'}  (also on the phone)`,
             'Reset gestures to the standard (double-tap = exit dialog)',
           ])] }
+        case 'app-settings':
+          return { containers: [header('App settings  ·  tap an app  ·  double-tap: back'), list(host.apps().filter((a) => a.settings).map((a) => a.title))] }
         case 'menu-apps':
           return { containers: [header('Which other apps appear in an app\'s tap-and-hold menu?'), list(MENU_APPS.map((o) => `${o.value === cfg.menu.apps ? '● ' : '○ '}${o.label}`))] }
         case 'bindings': {
@@ -117,7 +122,8 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
       const cfg = host.config()
       switch (m.level) {
         case 'scopes': {
-          const i = ev.index - 1   // row 0 = close
+          if (ev.index === 1) { m.level = 'app-settings'; break }
+          const i = ev.index - 2   // row 0 = close, row 1 = app settings
           if (i < 0) return back(m)
           if (i < SCOPES.length) { m.scope = SCOPES[i].id; m.level = 'bindings' }
           else if (i === SCOPES.length) m.level = 'menu-apps'
@@ -147,6 +153,12 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
           const a = choices[ev.index]
           if (a) host.setPinned([...host.pinned(), a.id])
           m.level = 'pins'
+          break
+        }
+        case 'app-settings': {
+          const a = host.apps().filter((x) => x.settings)[ev.index]
+          m.level = 'scopes'
+          if (a) host.openAppSettings(a.id)
           break
         }
         case 'menu-apps': {
