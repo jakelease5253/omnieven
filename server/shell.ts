@@ -105,6 +105,8 @@ export class Shell extends EventEmitter {
       pinned: () => this.config.pinned,
       setPinned: (ids) => { this.updateConfig({ pinned: ids }) },
       apps: () => this.registry.list().map((a) => ({ id: a.id, title: a.title, group: a.group })),
+      launcher: () => this.launcherApps().map((a) => ({ id: a.id, title: a.title, group: a.group })),
+      homeTitle: () => this.registry.get(this.config.home)?.title ?? null,
       close: () => this.restore(),
     }))
     this.registry.bootstrap()
@@ -215,9 +217,20 @@ export class Shell extends EventEmitter {
   isActive(id: string): boolean { return this.activeId === id && !this.scratch }
   get activeApp(): LoadedApp | null { return this.activeId ? this.registry.get(this.activeId) ?? null : null }
 
+  /**
+   * Apps for the phone and the API, in the launcher's order (home app first), so
+   * the phone's Apps tab matches the glasses. Settings leads, under a title that
+   * says it is where the order is changed (its phone page is the order editor).
+   */
   appSummaries(): AppSummary[] {
-    return this.registry.list().map((a) => ({
-      id: a.id, title: a.title, order: a.order, refresh: a.refresh, error: a.loadError || a.error,
+    const listed = this.registry.list()
+    const ordered = this.launcherApps()
+    const home = listed.find((a) => a.id === this.config.home)
+    const rest = listed.filter((a) => a !== home && !ordered.includes(a))
+    const settings = this.registry.get(SETTINGS_ID)
+    const apps = [...(settings ? [settings] : []), ...(home ? [home] : []), ...ordered, ...rest]
+    return apps.map((a) => ({
+      id: a.id, title: a.id === SETTINGS_ID ? 'Settings · app order' : a.title, order: a.order, refresh: a.refresh, error: a.loadError || a.error,
       active: this.isActive(a.id), menu: a.menu, file: a.file, group: a.group,
       phone: typeof a.mod?.phone === 'function', settings: !!a.mod?.settings?.length,
     }))
@@ -364,9 +377,14 @@ export class Shell extends EventEmitter {
    */
   private homeRows(): ({ kind: 'back' } | { kind: 'group'; node: GroupNode } | { kind: 'app'; app: LoadedApp })[] {
     this.homePath = []
-    const rows: { kind: 'app'; app: LoadedApp }[] = []
+    return this.launcherApps().map((app) => ({ kind: 'app' as const, app }))
+  }
+
+  /** The apps of the launcher, in the order it shows them (see homeRows). */
+  launcherApps(): LoadedApp[] {
+    const rows: LoadedApp[] = []
     const seen = new Set<string>([this.config.home])
-    const add = (a: LoadedApp | undefined) => { if (a && !a.hidden && !seen.has(a.id)) { seen.add(a.id); rows.push({ kind: 'app', app: a }) } }
+    const add = (a: LoadedApp | undefined) => { if (a && !a.hidden && !seen.has(a.id)) { seen.add(a.id); rows.push(a) } }
     const all = this.registry.list()
     const now = Date.now()
     const order = this.config.pinned

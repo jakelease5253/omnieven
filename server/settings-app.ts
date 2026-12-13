@@ -22,6 +22,10 @@ export interface SettingsHost {
   pinned(): string[]
   setPinned(ids: string[]): void
   apps(): { id: string; title: string; group: string }[]
+  /** the launcher's apps, in the order the glasses show them */
+  launcher(): { id: string; title: string; group: string }[]
+  /** title of the home app (always first, not reorderable), if any */
+  homeTitle(): string | null
   close(): void
 }
 
@@ -60,7 +64,7 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
             ...SCOPES.map((s) => `${s.label}  (${s.hint})`),
             `Menu shows other apps:  ${MENU_APPS.find((o) => o.value === cfg.menu.apps)?.label.split(' (')[0]}`,
             `Menu shows Settings item:  ${cfg.menu.settings ? 'yes' : 'no'}`,
-            `Pinned apps on the home screen:  ${host.pinned().length || 'none'}`,
+            `App order on the home list:  ${host.pinned().length ? `${host.pinned().length} placed` : 'default'}  (also on the phone)`,
             'Reset gestures to the standard (double-tap = exit dialog)',
           ])] }
         case 'menu-apps':
@@ -79,16 +83,31 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
         case 'pins': {
           const titles = host.apps()
           const rows = host.pinned().map((id, i) => `${i + 1}. ${titles.find((a) => a.id === id)?.title ?? id}`)
-          return { containers: [header('Pinned apps  ·  they open the home list  ·  double-tap: back'), list([...rows, '+ pin an app…'])] }
+          return { containers: [header('App order  ·  tap one to move it  ·  double-tap: back'), list([...rows, '+ place another app…'])] }
         }
         case 'pin': {
           const id = host.pinned()[m.pin]
           const title = host.apps().find((a) => a.id === id)?.title ?? id
-          return { containers: [header(`${title}  ·  double-tap: back`), list(['Move up', 'Move down', 'Unpin'])] }
+          return { containers: [header(`${title}  ·  double-tap: back`), list(['Move up', 'Move down', 'Remove from the order'])] }
         }
         case 'pin-add':
-          return { containers: [header('Pin which app?  ·  double-tap: back'), list(host.apps().filter((a) => !host.pinned().includes(a.id)).map((a) => (a.group ? `${a.group} / ` : '') + a.title))] }
+          return { containers: [header('Place which app?  ·  double-tap: back'), list(host.apps().filter((a) => !host.pinned().includes(a.id)).map((a) => (a.group ? `${a.group} / ` : '') + a.title))] }
       }
+    },
+
+    // Phone page: the app-order editor (phone Apps tab → "Settings · app order").
+    phone() { return ORDER_PAGE(host.homeTitle()) },
+
+    http(_ctx, req) {
+      if (req.path !== '/order') return undefined
+      if (req.method === 'POST') {
+        const body = req.body as { ids?: unknown } | null
+        const known = new Set(host.apps().map((a) => a.id))
+        const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string' && known.has(x)) : null
+        if (!ids) return { status: 400, json: { error: 'ids: string[] required' } }
+        host.setPinned([...new Set(ids)])
+      }
+      return { json: { home: host.homeTitle(), apps: host.launcher() } }
     },
 
     onEvent(ctx, ev) {
@@ -163,3 +182,44 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
     },
   }
 }
+
+/** The phone page: every launcher app with up/down buttons; each move saves at once. */
+const ORDER_PAGE = (home: string | null) => `
+<style>
+#order{list-style:none;padding:0;margin:8px 0}
+#order li{display:flex;align-items:center;gap:6px;background:#2b2b2b;border-radius:10px;padding:8px 10px;margin:6px 0}
+#order li .n{color:#888;width:22px;font-size:13px}#order li .t{flex:1;font-weight:600}
+#order li button{padding:7px 11px;background:#3a3a3a;color:#ddd}
+#order li.moved{outline:1px solid #3fbf7f}
+.fixed{color:#999;font-size:13px;margin:4px 0}
+</style>
+<h2>App order</h2>
+<p class="muted">The order of the All apps list on the glasses. Changes save right away.</p>
+${home ? `<p class="fixed">Always first: <b>${home.replace(/[<>&]/g, '')}</b> (your home app)</p>` : ''}
+<ul id="order"><li class="muted">Loading…</li></ul>
+<p id="msg" class="muted"></p>
+<script>
+let apps = []
+const ul = document.getElementById('order'), msg = document.getElementById('msg')
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
+function draw(moved) {
+  ul.innerHTML = apps.map((a, i) => '<li' + (a.id === moved ? ' class="moved"' : '') + '><span class="n">' + (i + 1) + '</span><span class="t">' + esc(a.title) + '</span>'
+    + '<button data-i="' + i + '" data-d="top"' + (i === 0 ? ' disabled' : '') + '>⤒</button>'
+    + '<button data-i="' + i + '" data-d="-1"' + (i === 0 ? ' disabled' : '') + '>↑</button>'
+    + '<button data-i="' + i + '" data-d="1"' + (i === apps.length - 1 ? ' disabled' : '') + '>↓</button></li>').join('')
+}
+async function load() {
+  try { apps = (await omni.api('/order')).apps; draw() } catch (e) { ul.innerHTML = '<li>Could not load: ' + esc(e.message) + '</li>' }
+}
+ul.onclick = async (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  const i = +b.dataset.i, d = b.dataset.d
+  const [a] = apps.splice(i, 1)
+  apps.splice(d === 'top' ? 0 : i + +d, 0, a)
+  draw(a.id)
+  msg.textContent = 'Saving…'
+  try { apps = (await omni.api('/order', { method: 'POST', body: { ids: apps.map((x) => x.id) } })).apps; draw(a.id); msg.textContent = 'Saved. The glasses use the new order now.' }
+  catch (err) { msg.textContent = 'Not saved: ' + err.message; load() }
+}
+load()
+</script>`
