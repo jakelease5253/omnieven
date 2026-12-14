@@ -53,6 +53,32 @@ export interface InputConfig {
   maxWaitMs: number
 }
 
+/**
+ * Slick-wide display power: the display turns off after a quiet spell (no
+ * gesture) while the app stays open, and comes back on a gesture or, if set,
+ * when the head tilts up or down (IMU).
+ */
+export interface DisplayConfig {
+  /** seconds without a gesture before the display turns off (0 = never) */
+  autoOff: number
+  /** while off, also wake on a head tilt: 'up', 'down', 'both', or 'tap' (gestures only) */
+  wake: 'up' | 'down' | 'both' | 'tap'
+  /** degrees of head tilt (from where the head was when it turned off) needed to wake */
+  tilt: number
+  /** swap up and down, for glasses that report pitch the other way */
+  invert: boolean
+}
+
+export const AUTO_OFF_CHOICES = [0, 10, 15, 30, 60, 120, 300, 600]
+export const WAKE_CHOICES: { value: DisplayConfig['wake']; label: string }[] = [
+  { value: 'both', label: 'looking up or down' },
+  { value: 'up', label: 'looking up' },
+  { value: 'down', label: 'looking down' },
+  { value: 'tap', label: 'tap only (no head tilt)' },
+]
+export const TILT_CHOICES = [10, 15, 25, 40]
+export const autoOffLabel = (s: number): string => !s ? 'never' : s < 60 ? `${s} s` : `${s / 60} min`
+
 export interface OmniConfig {
   /**
    * The home app (an app id, e.g. 'dashboard'): shown when the glasses connect and
@@ -64,6 +90,7 @@ export interface OmniConfig {
   /** app ids shown first on the home screen, in this order */
   pinned: string[]
   input: InputConfig
+  display: DisplayConfig
   gestures: {
     /** home list, blank screen and API-pushed views — not inside apps */
     root: GestureBindings
@@ -81,6 +108,7 @@ export const DEFAULT_CONFIG: OmniConfig = {
   menu: { apps: 'none', pinned: [], settings: false },
   pinned: [],
   input: { repeatMs: 150, waitForRender: true, maxWaitMs: 2000 },
+  display: { autoOff: 0, wake: 'both', tilt: 25, invert: false },
   gestures: {
     root: { double: 'exit', longpress: 'blank' },
     global: { 'tap>longpress': 'config' },

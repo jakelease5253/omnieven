@@ -2,7 +2,7 @@
 // List-driven: tap selects, double-tap goes back one level, double-tap at
 // the top level closes Settings. Registered by the shell as a hidden app.
 import type { OmniApp } from '../shared/app.ts'
-import { ACTION_CHOICES, GESTURE_CHOICES, type Action, type OmniConfig } from '../shared/config.ts'
+import { ACTION_CHOICES, AUTO_OFF_CHOICES, GESTURE_CHOICES, TILT_CHOICES, WAKE_CHOICES, autoOffLabel, type Action, type DisplayConfig, type OmniConfig } from '../shared/config.ts'
 
 type Scope = keyof OmniConfig['gestures']
 const SCOPES: { id: Scope; label: string; hint: string }[] = [
@@ -28,10 +28,14 @@ export interface SettingsHost {
   launcher(): { id: string; title: string; group: string }[]
   /** title of the home app (always first, not reorderable), if any */
   homeTitle(): string | null
+  /** change the Slick-wide display auto-off / wake settings */
+  setDisplay(patch: Partial<DisplayConfig>): void
+  /** leave Settings and turn the display off now (to try the wake) */
+  displayOffNow(): void
   close(): void
 }
 
-interface Mem { level: 'app-settings' | 'scopes' | 'bindings' | 'gesture' | 'action' | 'app' | 'menu-apps' | 'pins' | 'pin' | 'pin-add'; scope: Scope; gesture: string; pin: number }
+interface Mem { level: 'display' | 'app-settings' | 'scopes' | 'bindings' | 'gesture' | 'action' | 'app' | 'menu-apps' | 'pins' | 'pin' | 'pin-add'; scope: Scope; gesture: string; pin: number }
 
 const MENU_APPS: { value: OmniConfig['menu']['apps']; label: string }[] = [
   { value: 'none', label: 'none (just the app\'s own items + Home)' },
@@ -64,12 +68,23 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
           return { containers: [header('Settings  ·  tap: open  ·  double-tap: close'), list([
             '← Close settings',
             'App settings  ›  (Weather, Calendar, …)',
+            `Display auto-off:  ${autoOffLabel(cfg.display.autoOff)}${cfg.display.autoOff ? `  ·  wake ${WAKE_CHOICES.find((w) => w.value === cfg.display.wake)?.label.split(' (')[0]}` : ''}  ›`,
             ...SCOPES.map((s) => `${s.label}  (${s.hint})`),
             `Menu shows other apps:  ${MENU_APPS.find((o) => o.value === cfg.menu.apps)?.label.split(' (')[0]}`,
             `Menu shows Settings item:  ${cfg.menu.settings ? 'yes' : 'no'}`,
             `App order on the home list:  ${host.pinned().length ? `${host.pinned().length} placed` : 'default'}  (also on the phone)`,
             'Reset gestures to the standard (double-tap = exit dialog)',
           ])] }
+        case 'display': {
+          const d = cfg.display
+          return { containers: [header('Display (all of Slick)  ·  tap a row to change  ·  double-tap: back'), list([
+            `Turn display off after:  ${autoOffLabel(d.autoOff)}  (no gestures)`,
+            `Wake when:  ${WAKE_CHOICES.find((w) => w.value === d.wake)?.label}`,
+            `Head tilt needed:  ${d.tilt}°`,
+            `Invert up/down:  ${d.invert ? 'yes' : 'no'}`,
+            'Turn display off now (to try it)',
+          ])] }
+        }
         case 'app-settings':
           return { containers: [header('App settings  ·  tap an app  ·  double-tap: back'), list(host.apps().filter((a) => a.settings).map((a) => a.title))] }
         case 'menu-apps':
@@ -123,7 +138,8 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
       switch (m.level) {
         case 'scopes': {
           if (ev.index === 1) { m.level = 'app-settings'; break }
-          const i = ev.index - 2   // row 0 = close, row 1 = app settings
+          if (ev.index === 2) { m.level = 'display'; break }
+          const i = ev.index - 3   // row 0 = close, row 1 = app settings, row 2 = display
           if (i < 0) return back(m)
           if (i < SCOPES.length) { m.scope = SCOPES[i].id; m.level = 'bindings' }
           else if (i === SCOPES.length) m.level = 'menu-apps'
@@ -153,6 +169,16 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
           const a = choices[ev.index]
           if (a) host.setPinned([...host.pinned(), a.id])
           m.level = 'pins'
+          break
+        }
+        case 'display': {
+          const d = cfg.display
+          const next = <T,>(list: T[], cur: T): T => list[(list.indexOf(cur) + 1) % list.length]
+          if (ev.index === 0) host.setDisplay({ autoOff: next(AUTO_OFF_CHOICES, d.autoOff) })
+          else if (ev.index === 1) host.setDisplay({ wake: next(WAKE_CHOICES.map((w) => w.value), d.wake) })
+          else if (ev.index === 2) host.setDisplay({ tilt: next(TILT_CHOICES, d.tilt) })
+          else if (ev.index === 3) host.setDisplay({ invert: !d.invert })
+          else if (ev.index === 4) { m.level = 'scopes'; host.displayOffNow(); return true }
           break
         }
         case 'app-settings': {

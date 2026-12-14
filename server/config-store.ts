@@ -1,7 +1,7 @@
 // Persisted shell configuration (data/config.json) with defaults merged in.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_CONFIG, type Action, type GestureBindings, type InputConfig, type MenuConfig, type OmniConfig } from '../shared/config.ts'
+import { DEFAULT_CONFIG, type Action, type GestureBindings, type DisplayConfig, type InputConfig, type MenuConfig, type OmniConfig } from '../shared/config.ts'
 import { DATA_DIR } from './config.ts'
 import { log } from './log.ts'
 
@@ -40,6 +40,17 @@ function cleanInput(i: unknown, base: InputConfig): InputConfig {
   }
 }
 
+function cleanDisplay(d: unknown, base: DisplayConfig): DisplayConfig {
+  const o = (d && typeof d === 'object' ? d : {}) as Partial<DisplayConfig>
+  const num = (v: unknown, def: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : def)
+  return {
+    autoOff: num(o.autoOff, base.autoOff, 86_400),
+    wake: o.wake === 'up' || o.wake === 'down' || o.wake === 'both' || o.wake === 'tap' ? o.wake : base.wake,
+    tilt: num(o.tilt, base.tilt, 80) || base.tilt,
+    invert: typeof o.invert === 'boolean' ? o.invert : base.invert,
+  }
+}
+
 export function loadConfig(): OmniConfig {
   let saved: Partial<OmniConfig> = {}
   if (existsSync(FILE)) {
@@ -51,6 +62,7 @@ export function loadConfig(): OmniConfig {
     menu: cleanMenu(saved.menu, DEFAULT_CONFIG.menu),
     pinned: cleanIds(saved.pinned, DEFAULT_CONFIG.pinned),
     input: cleanInput(saved.input, DEFAULT_CONFIG.input),
+    display: cleanDisplay(saved.display, DEFAULT_CONFIG.display),
     gestures: {
       root: { ...DEFAULT_CONFIG.gestures.root, ...cleanBindings(g.root) },
       global: { ...DEFAULT_CONFIG.gestures.global, ...cleanBindings(g.global) },
@@ -71,6 +83,7 @@ export function mergeConfig(cfg: OmniConfig, patch: Partial<OmniConfig>): OmniCo
     menu: cleanMenu(patch.menu, cfg.menu),
     pinned: cleanIds(patch.pinned, cfg.pinned),
     input: cleanInput(patch.input, cfg.input),
+    display: cleanDisplay(patch.display, cfg.display),
     gestures: {
       root: { ...cfg.gestures.root, ...cleanBindings(g.root) },
       global: { ...cfg.gestures.global, ...cleanBindings(g.global) },

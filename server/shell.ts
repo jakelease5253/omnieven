@@ -51,6 +51,15 @@ export class Shell extends EventEmitter {
   lastView: View | null = null
   /** display off: blank screen until the next gesture */
   blank = false
+  /** last gesture (or connect), for the display auto-off (config.display.autoOff) */
+  lastActivity = Date.now()
+  /** while the display is off: the shell turned the IMU on to watch for a head tilt */
+  private wakeImu = false
+  /** head position when the display went off (first IMU sample); tilt is measured from it */
+  private imuNeutral: { x: number; y: number; z: number } | null = null
+  /** the active app asked for the IMU itself (so waking must not turn it off) */
+  private appImu = false
+  private autoOffTimer: NodeJS.Timeout | null = null
   /** folder currently shown on the home screen, e.g. ['Tools', 'Time'] */
   homePath: string[] = []
   /** highlighted row of the launcher (index into homeRows()) */
@@ -79,7 +88,7 @@ export class Shell extends EventEmitter {
       exit: () => this.exit(),
       message: (id, msg) => this.message(id, msg),
       audio: (on, source) => this.broadcast('audio', { on: !!on, source }, (c, ok) => { if (ok) c.audioOn = !!on }),
-      imu: (on, pace) => this.broadcast('imu', { on: !!on, pace }, (c, ok) => { if (ok) c.imuOn = !!on }),
+      imu: (on, pace) => { this.appImu = !!on; if (!on && this.wakeImu) return Promise.resolve([]); return this.broadcast('imu', { on: !!on, pace }, (c, ok) => { if (ok) c.imuOn = !!on }) },
       location: (opts = {}) => this.first('location', (opts.once === false ? opts : { once: true, ...opts }) as never) as Promise<AppLocation | boolean | null>,
       storageGet: (key) => this.first('storage.get', { key }) as Promise<string>,
       storageSet: (key, value) => this.first('storage.set', { key, value }) as Promise<boolean>,
@@ -114,8 +123,12 @@ export class Shell extends EventEmitter {
       },
       launcher: () => this.launcherApps().map((a) => ({ id: a.id, title: a.title, group: a.group })),
       homeTitle: () => this.registry.get(this.config.home)?.title ?? null,
+      setDisplay: (patch) => { this.updateConfig({ display: { ...this.config.display, ...patch } }); this.lastActivity = Date.now() },
+      displayOffNow: () => { this.restore(); this.setBlank(true) },
       close: () => this.restore(),
     }))
+    this.autoOffTimer = setInterval(() => this.checkAutoOff(), 1000)
+    this.autoOffTimer.unref?.()
     this.registry.bootstrap()
     await this.registry.loadAll()
     this.registry.watch()
@@ -172,11 +185,45 @@ export class Shell extends EventEmitter {
     return false
   }
 
-  setBlank(on: boolean): void {
+  setBlank(on: boolean, why = ''): void {
     this.blank = on
-    log('shell', on ? 'display off' : 'display on')
+    log('shell', `${on ? 'display off' : 'display on'}${why ? ` (${why})` : ''}`)
+    this.lastActivity = Date.now()
+    this.syncWakeImu()
     this.syncRefresh()
     this.requestRender()
+  }
+
+  /** Display auto-off: turn the display off after config.display.autoOff seconds without a gesture. */
+  private checkAutoOff(): void {
+    const d = this.config.display
+    if (!d.autoOff || this.blank || this.overlay || !this.connections.size) return
+    if (Date.now() - this.lastActivity >= d.autoOff * 1000) this.setBlank(true, `auto-off after ${d.autoOff}s`)
+  }
+
+  /** While the display is off (and head-tilt wake is on), keep the IMU running; otherwise hand it back. */
+  private syncWakeImu(): void {
+    const want = this.blank && this.config.display.wake !== 'tap' && this.connections.size > 0
+    if (want === this.wakeImu) return
+    this.wakeImu = want
+    this.imuNeutral = null
+    if (want) void this.broadcast('imu', { on: true, pace: 300 }, (c, ok) => { if (ok) c.imuOn = true })
+    else if (!this.appImu) void this.broadcast('imu', { on: false }, (c, ok) => { if (ok) c.imuOn = false })
+  }
+
+  /** Head tilt while the display is off: wake once it passes the configured angle. */
+  private wakeOnTilt(imu: { x: number; y: number; z: number }): void {
+    const d = this.config.display
+    if (!this.imuNeutral) { this.imuNeutral = imu; return }
+    const n = this.imuNeutral
+    const delta = { x: imu.x - n.x, y: imu.y - n.y, z: imu.z - n.z }
+    // Pitch: the axis that moved most, relative to the gravity vector's size (as Clock does).
+    const axis = (Object.entries(delta) as ['x' | 'y' | 'z', number][]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0][0]
+    const mag = Math.hypot(n.x, n.y, n.z) || 1
+    const tilt = (delta[axis] / mag) * (d.invert ? -1 : 1)
+    const need = Math.sin((d.tilt * Math.PI) / 180)
+    if ((d.wake === 'up' || d.wake === 'both') && tilt > need) this.setBlank(false, `looked up (${axis})`)
+    else if ((d.wake === 'down' || d.wake === 'both') && tilt < -need) this.setBlank(false, `looked down (${axis})`)
   }
 
   openSettings(): void {
@@ -198,6 +245,9 @@ export class Shell extends EventEmitter {
   addConnection(conn: Connection): void {
     this.connections.add(conn)
     this.emit('connection', { type: 'open', conn: conn.summary() })
+    // (Re)connecting glasses start with the display on.
+    this.lastActivity = Date.now()
+    if (this.blank) this.setBlank(false, 'glasses connected')
     // The glasses start on the home app (unless something is already showing).
     if (!this.activeId && !this.scratch && !this.homePath.length && this.homeApp()) this.goHome()
     this.syncRefresh()
@@ -453,7 +503,7 @@ export class Shell extends EventEmitter {
     if (!row) return ''
     const head = (t: string) => ui.fit(t.toUpperCase(), width)
     if (row.kind === 'back') return `${head('back')}\n\nUp to ${this.homePath.length > 1 ? this.homePath[this.homePath.length - 2] : 'all apps'}`
-    if (row.kind === 'settings') return [head('Settings'), '', 'App settings (Weather, Calendar…)', 'App order', 'Gestures and menus'].map((l) => ui.fit(l, width)).join('\n')
+    if (row.kind === 'settings') return [head('Settings'), '', 'App settings (Weather, Calendar…)', 'Display auto-off and wake', 'App order', 'Gestures and menus'].map((l) => ui.fit(l, width)).join('\n')
     if (row.kind === 'group') {
       const names = row.node.apps.filter((a) => !a.hidden).map((a) => a.title)
       const sub = [...row.node.groups.values()].map((g) => `${cap(g.name)} ›`)
@@ -593,6 +643,8 @@ export class Shell extends EventEmitter {
     switch (ev.type) {
       case 'enter':
         conn.resetPage()
+        this.lastActivity = Date.now()
+        if (this.blank) this.setBlank(false, 'Slick opened')
         this.requestRender()
         if (app) this.safe(app, 'onEvent', withRaw(ev, raw))
         return
@@ -608,9 +660,11 @@ export class Shell extends EventEmitter {
         if (app) this.safe(app, 'onEvent', ev)
         return
       case 'imu':
+        if (this.blank && this.wakeImu) { this.wakeOnTilt(ev.imu); if (!this.appImu) return }
         if (app) this.safe(app, 'onImu', ev.imu)
         return
     }
+    this.lastActivity = Date.now()
 
     if (this.overlay) {
       if (ev.type === 'tap' || ev.type === 'double' || ev.type === 'select') this.dismiss()

@@ -57,3 +57,20 @@ curl -H "Authorization: Bearer $T" -X PUT $A/config -H 'content-type: applicatio
 curl -H "Authorization: Bearer $T" -X POST $A/action -d '{"action":"blank"}' -H 'content-type: application/json'
 curl -H "Authorization: Bearer $T" -X POST $A/settings                       # open Settings on the glasses
 ```
+
+## Display auto-off and look-to-wake
+
+`display` in `data/config.json` (Settings › *Display auto-off* on the glasses) applies to all of
+Slick, whatever app is open:
+
+```json
+"display": { "autoOff": 30, "wake": "both", "tilt": 25, "invert": false }
+```
+
+- `autoOff`: seconds without a gesture before the display turns off (`0` = never). The app
+  stays open; the screen is just blank.
+- `wake`: while off, any gesture turns it back on; with `up`, `down` or `both` the server also
+  turns the IMU on and wakes when the head tilts that way by `tilt` degrees from where it was
+  when the display went off (`tap` = gestures only, IMU stays off). `invert` swaps up and down.
+- Notifications still show over the blank screen. Reconnecting or reopening Slick turns the
+  display on.
