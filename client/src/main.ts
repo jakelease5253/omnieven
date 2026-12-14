@@ -489,6 +489,9 @@ async function boot() {
   // A QR/URL-supplied token is persisted immediately so the next launch
   // (with or without the query string) reconnects on its own.
   if (tokenFromQuery() && profile.url && profile.token === tokenFromQuery()) await saveProfile(profile)
+  // The Dashboard Widget reads the token straight from this key, so an install
+  // whose token only lives in the legacy blob gets it copied across.
+  else if (profile.token && !(await storageGet(KEY_TOKEN))) await saveProfile(profile)
 
   elSave.onclick = async () => {
     const p = currentProfile()

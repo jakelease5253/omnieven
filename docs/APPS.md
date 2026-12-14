@@ -211,6 +211,29 @@ in `onCached(ctx, index)` — map that index back to your own state (a chapter a
 say). Up to 120 screens per app; the phone keeps ~3 MB in total and drops the oldest packs.
 `POST /api/cache {"app":"<id>"}` forces a refresh, `GET /api/cache` lists what is stored.
 
+## Dashboard Widget (the glasses' built-in Dashboard)
+
+Slick's package also declares an Even Hub **Widget**, a card on the G2's own
+Dashboard (Even App 2.5.0+). It is text only, has no gestures, and the phone
+refreshes it about once a minute from `GET /api/widget`. The text comes from the
+home app's `widget(ctx)` hook, or from the first app that has one:
+
+```js
+widget(ctx) {
+  return {
+    card: 'Mon, Dec 14 · 72° Sunny\nUP NEXT\nⓦ 4:30p Standup',  // Card, 336 px, ~10 lines
+    left: '…',   // Expanded view, left column (defaults to card)
+    right: '…',  // Expanded view, right column
+  }
+}
+```
+
+Each string is cut at 512 UTF-8 bytes. Prefer clock times over countdowns,
+since the card can be a minute old. To use it, add **Slick** to the Dashboard in
+the Even App. The layout and manifest are generated in `server/widget.ts` and
+written into the package by `npm run pack`. To try a layout without packing,
+scan the `<PUBLIC_URL>/app/` QR with Even Hub → Developer hub → Widget preview.
+
 ## Phone page
 
 Apps can have a screen on the **phone** too — the Omni companion (the page the Even app

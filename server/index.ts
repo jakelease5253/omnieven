@@ -11,6 +11,7 @@ import { APPS_DIR, CLIENT_DIST, DATA_DIR, HOST, PORT, PUBLIC_URL, ROOT, TOKEN, V
 import { Connection } from './connection.ts'
 import { Shell } from './shell.ts'
 import { handleApi, sendJson } from './api.ts'
+import { widgetLayout, widgetManifest } from './widget.ts'
 import { manifest, setupPage } from './setup.ts'
 import { log } from './log.ts'
 
@@ -40,6 +41,9 @@ const server = createServer(async (req, res) => {
   try {
     // The glasses client: public, secret-free. Its token comes from the user.
     if (p === '/app.json' || p === '/app/app.json') { sendJson(res, 200, manifest()); return }
+    // Dashboard Widget declaration (generated: it carries PUBLIC_URL, no secrets).
+    if (p === '/app/widget/manifest.json') { sendJson(res, 200, widgetManifest()); return }
+    if (p === '/app/widget/layout.json') { sendJson(res, 200, widgetLayout()); return }
     if (p === '/app' ) { res.writeHead(302, { Location: '/app/' + url.search }); res.end(); return }
     if (p.startsWith('/app/')) {
       if (!existsSync(CLIENT_DIST)) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('client not built: run `npm run build:client`'); return }

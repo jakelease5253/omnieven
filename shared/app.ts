@@ -15,6 +15,19 @@ import type { Canvas } from '../server/png.ts'
 
 export type { View, MenuItem, AppEvent }
 
+/**
+ * Text for Slick's card on the G2's built-in Dashboard (see server/widget.ts).
+ * One font, top-left aligned, no images; each string ≤ 512 UTF-8 bytes.
+ */
+export interface WidgetContent {
+  /** the small Card (336 px wide, ~10 lines) */
+  card: string
+  /** Expanded view, left column (264 px); defaults to `card` */
+  left?: string
+  /** Expanded view, right column (272 px) */
+  right?: string
+}
+
 /** What an app hands the phone to work from offline. */
 export interface OfflinePack {
   /** shown in the phone's offline picker (defaults to the app title) */
@@ -135,6 +148,12 @@ export interface OmniApp<S = Record<string, any>, M = Record<string, any>> {
    * card (e.g. "72° Clear\nH 75° L 58°"). Keep it cheap: it runs on every move.
    */
   preview?(ctx: AppContext<S, M>): string
+  /**
+   * Text for the Dashboard Widget on the glasses' built-in Dashboard. The home
+   * app's hook is used (else the first app that has one); the phone fetches it
+   * about once a minute, so prefer clock times over countdowns.
+   */
+  widget?(ctx: AppContext<S, M>): WidgetContent | Promise<WidgetContent>
   /** extra text for the settings header (e.g. live sensor values) */
   settingsStatus?(ctx: AppContext<S, M>): string
 

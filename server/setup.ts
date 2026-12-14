@@ -73,8 +73,8 @@ export function manifest(): Record<string, unknown> {
     edition: '202601',
     name: process.env.OMNI_APP_NAME || 'Slick',
     version: VERSION,
-    min_app_version: '2.2.10',
-    min_sdk_version: '0.0.15',
+    min_app_version: '2.5.0',   // Dashboard Widgets need Even App 2.5.0+
+    min_sdk_version: '0.0.16',
     entrypoint: 'index.html',
     permissions: [
       { name: 'network', desc: 'Connects to your own Slick server, which renders the dashboard.', whitelist: wl },

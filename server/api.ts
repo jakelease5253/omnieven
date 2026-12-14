@@ -7,6 +7,7 @@ import { compile } from './renderer.ts'
 import { recentLogs, onLog } from './log.ts'
 import { VERSION } from './config.ts'
 import type { Shell } from './shell.ts'
+import { widgetData } from './widget.ts'
 
 const started = Date.now()
 
@@ -83,6 +84,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       }
       if (m === 'DELETE') { await shell.clearCache(); sendJson(res, 200, { cleared: 'all' }); return true }
       sendJson(res, 200, { cached: [...shell.cached].map(([key, pages]) => ({ key, pages })) }); return true
+    }
+    if (m === 'GET' && path === '/widget') {
+      // Polled by the Even App for the Dashboard Widget (server/widget.ts).
+      const body = JSON.stringify(await widgetData(shell))
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' })
+      res.end(body); return true
     }
     if (m === 'GET' && path === '/apps') { sendJson(res, 200, { apps: shell.appSummaries() }); return true }
     if (m === 'GET' && path === '/screen') {
