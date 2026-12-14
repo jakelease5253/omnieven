@@ -60,7 +60,7 @@ curl -H "Authorization: Bearer $T" -X POST $A/settings                       # o
 
 ## Display auto-off and look-to-wake
 
-`display` in `data/config.json` (Settings › *Display auto-off* on the glasses) applies to all of
+`display` in `data/config.json` (Settings › *Display auto-off* on the glasses, or the phone: Apps tab › *Settings · display, app order*) applies to all of
 Slick, whatever app is open:
 
 ```json

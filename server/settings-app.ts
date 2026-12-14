@@ -30,6 +30,8 @@ export interface SettingsHost {
   homeTitle(): string | null
   /** change the Slick-wide display auto-off / wake settings */
   setDisplay(patch: Partial<DisplayConfig>): void
+  /** the current display settings */
+  display(): DisplayConfig
   /** leave Settings and turn the display off now (to try the wake) */
   displayOffNow(): void
   close(): void
@@ -115,10 +117,22 @@ export function makeSettingsApp(host: SettingsHost): OmniApp<{}, Mem> {
       }
     },
 
-    // Phone page: the app-order editor (phone Apps tab → "Settings · app order").
+    // Phone page: display auto-off and the app-order editor (phone Apps tab → "Settings · app order").
     phone() { return ORDER_PAGE(host.homeTitle()) },
 
     http(_ctx, req) {
+      if (req.path === '/display') {
+        if (req.method === 'POST') {
+          const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Partial<DisplayConfig>
+          const patch: Partial<DisplayConfig> = {}
+          if (typeof b.autoOff === 'number' && AUTO_OFF_CHOICES.includes(b.autoOff)) patch.autoOff = b.autoOff
+          if (WAKE_CHOICES.some((w) => w.value === b.wake)) patch.wake = b.wake
+          if (typeof b.tilt === 'number' && TILT_CHOICES.includes(b.tilt)) patch.tilt = b.tilt
+          if (typeof b.invert === 'boolean') patch.invert = b.invert
+          host.setDisplay(patch)
+        }
+        return { json: { display: host.display(), choices: { autoOff: AUTO_OFF_CHOICES.map((v) => ({ value: v, label: autoOffLabel(v) })), wake: WAKE_CHOICES, tilt: TILT_CHOICES } } }
+      }
       if (req.path !== '/order') return undefined
       if (req.method === 'POST') {
         const body = req.body as { ids?: unknown } | null
@@ -231,6 +245,10 @@ const ORDER_PAGE = (home: string | null) => `
 #order li.moved{outline:1px solid #3fbf7f}
 .fixed{color:#999;font-size:13px;margin:4px 0}
 </style>
+<h2>Display</h2>
+<p class="muted">For all of Slick, whatever app is open. The display turns off after this long without a gesture; a tap, or a head tilt if set, turns it back on.</p>
+<div id="disp" class="muted">Loading…</div>
+<p id="dmsg" class="muted"></p>
 <h2>App order</h2>
 <p class="muted">The order of the All apps list on the glasses. Changes save right away.</p>
 ${home ? `<p class="fixed">Always first: <b>${home.replace(/[<>&]/g, '')}</b> (your home app)</p>` : ''}
@@ -260,4 +278,23 @@ ul.onclick = async (e) => {
   catch (err) { msg.textContent = 'Not saved: ' + err.message; load() }
 }
 load()
+
+const disp = document.getElementById('disp'), dmsg = document.getElementById('dmsg')
+const sel = (key, opts, cur) => '<label style="display:block;margin:8px 0">' + ({autoOff:'Turn display off after',wake:'Wake when',tilt:'Head tilt needed'})[key]
+  + '<br><select data-k="' + key + '" style="width:100%;padding:8px;margin-top:4px">' + opts.map((o) => '<option value="' + o.value + '"' + (String(o.value) === String(cur) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '</select></label>'
+function drawDisp(r) {
+  const d = r.display, c = r.choices
+  disp.classList.remove('muted')
+  disp.innerHTML = sel('autoOff', c.autoOff, d.autoOff) + sel('wake', c.wake, d.wake) + sel('tilt', c.tilt.map((v) => ({ value: v, label: v + '°' })), d.tilt)
+    + '<label style="display:block;margin:8px 0"><input type="checkbox" data-k="invert"' + (d.invert ? ' checked' : '') + '> Invert up/down (if looking up acts like down)</label>'
+}
+async function loadDisp() { try { drawDisp(await omni.api('/display')) } catch (e) { disp.textContent = 'Could not load: ' + e.message } }
+disp.onchange = async (e) => {
+  const k = e.target.dataset.k; if (!k) return
+  const v = k === 'invert' ? e.target.checked : k === 'wake' ? e.target.value : Number(e.target.value)
+  dmsg.textContent = 'Saving…'
+  try { drawDisp(await omni.api('/display', { method: 'POST', body: { [k]: v } })); dmsg.textContent = 'Saved. The glasses use it now.' }
+  catch (err) { dmsg.textContent = 'Not saved: ' + err.message; loadDisp() }
+}
+loadDisp()
 </script>`

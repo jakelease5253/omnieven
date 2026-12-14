@@ -123,6 +123,7 @@ export class Shell extends EventEmitter {
       },
       launcher: () => this.launcherApps().map((a) => ({ id: a.id, title: a.title, group: a.group })),
       homeTitle: () => this.registry.get(this.config.home)?.title ?? null,
+      display: () => this.config.display,
       setDisplay: (patch) => { this.updateConfig({ display: { ...this.config.display, ...patch } }); this.lastActivity = Date.now() },
       displayOffNow: () => { this.restore(); this.setBlank(true) },
       close: () => this.restore(),
@@ -287,7 +288,7 @@ export class Shell extends EventEmitter {
     const settings = this.registry.get(SETTINGS_ID)
     const apps = [...(settings ? [settings] : []), ...(home ? [home] : []), ...ordered, ...rest]
     return apps.map((a) => ({
-      id: a.id, title: a.id === SETTINGS_ID ? 'Settings · app order' : a.title, order: a.order, refresh: a.refresh, error: a.loadError || a.error,
+      id: a.id, title: a.id === SETTINGS_ID ? 'Settings · display, app order' : a.title, order: a.order, refresh: a.refresh, error: a.loadError || a.error,
       active: this.isActive(a.id), menu: a.menu, file: a.file, group: a.group,
       phone: typeof a.mod?.phone === 'function', settings: !!a.mod?.settings?.length,
     }))
